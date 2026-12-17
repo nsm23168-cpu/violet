@@ -153,6 +153,22 @@ jobs:
      }
      static bool hasRelated(int id) =>
      related.containsKey(id) || _relTried.contains(id);
+     static Future<List<int>?> fetchRelated(int id) async {
+     final have = related[id];
+     if (have != null) return have;
+     try {
+     final raw = await ScriptManager.getGalleryInfoRaw(
+     '$id',
+     ).timeout(const Duration(seconds: 8));
+     if (raw == null) return null;
+     final r = _parseRelated(raw);
+     related[id] = r;
+     _relDirty = true;
+     return r;
+     } catch (_) {
+     return null;
+     }
+     }
      static final RegExp _relRe = RegExp(r'"related"\s*:\s*\[([^\]]*)\]');
      static List<int> _parseRelated(String raw) {
      final m = _relRe.firstMatch(raw);
@@ -650,7 +666,7 @@ jobs:
      State<TasteRecommendPage> createState() => _TasteRecommendPageState();
      }
      enum _Mode { taste, recent }
-     enum _Src { ai, tag, artist, similar, related, series }
+     enum _Src { ai, tag, artist, similar, related, series, liked }
      class _Cand {
      _Cand(this.id, this.q, this.bonus, this.reason, this.src);
      final int id;
@@ -661,6 +677,7 @@ jobs:
      String label = '';
      bool explore = false;
      double? style;
+     int? seed; // 어느 👍·북마크 작품 때문에 들어왔는지
      }
      class _Sample {
      _Sample(this.f, this.y, this.w);
@@ -762,6 +779,8 @@ jobs:
      static const int _kMaxSimilarPerDraw = 8;
      static const int _kMaxRelatedPerDraw = 8;
      static const int _kMaxSeriesPerDraw = 4;
+     static const int _kMaxLikedPerDraw = 8; // 👍·북마크와 비슷한 작품은 한 번에 최대 8개
+     static const int _kLikedPerSeed = 3; // 한 작품에서 나온 건 최대 3개
      static const int _kExploreSlots = 2;
      static const int _kMaxPerArtist = 2;
      static const int _kSimilarPerArtist = 10; // 작가 페이지의 비슷한 작가 목록 앞쪽 10명
@@ -777,8 +796,8 @@ jobs:
      static const String _kSimCacheKey = 'ai_similar_cache_v2';
      static const String _kPageCacheKey = 'ai_page_cache_v1';
      static const String _kFeedbackKey = 'ai_feedback_v1';
-     static const String _kHelpKey = 'ai_help_seen_v4';
-     static const String _kHelpText = "📚 처음 추천 (내 북마크 분석)\n· 처음 열면 추천을 보여주기 전에 내 북마크부터 분석해요.\n· 그림체: 표지와 본문 5장을 폰 안의 작은 AI가 봐요.\n· 연관 작품: 북마크한 작품마다 히토미가 알려주는 연관 작품을 모아요. 여러 북마크와 겹치는 작품일수록 먼저 추천해요.\n· 비슷한 작가: 가장 많이 북마크한 작가와 즐겨찾는 작가의 '비슷한 작가' 중 내 취향에 맞는 작가의 작품을 찾아요.\n· 태그·작가·시리즈: 가장 많이 북마크한 것들을 세어서 AI가 내 취향을 배워요.\n· 처음 한 번만 오래 걸려요. (북마크 100개에 2~3분쯤) 분석한 건 저장돼서 다음부터는 새 북마크만 해요.\n· 기다리기 싫으면 '지금까지 분석한 걸로 먼저 보기'를 누르세요. 나머지는 이 화면에서 계속 분석해요.\n· 모바일 데이터에서는 한 번에 60개까지만 하고, 나머지는 와이파이에 연결되면 이어서 해요.\n\n👍 좋아요\n· 그 작품의 작가와 태그를 AI가 '내가 좋아하는 것'으로 배워요.\n· 바로 아래에 비슷한 작품을 최대 3개 넣어 줘요. (연관 작품, 같은 작가 작품, 그 작가와 비슷한 작가의 작품)\n· 다음 뽑기부터 그 작가 작품과 비슷한 작가의 작품이 더 자주 나와요.\n\n👎 별로예요\n· 그 작품을 목록에서 빼요.\n· 그 작품의 태그와 작가는 덜 추천해요.\n· 잘못 눌렀으면 아래 알림의 '되돌리기'를 누르세요.\n\n🎨 그림체\n· 선, 채색, 명암, 분위기가 내가 좋아한 작품과 비슷할수록 위로 올리고, 카드에 '그림체 n%'로 보여 줘요.\n· 작품을 보는 동안에는 분석을 천천히 해요. 위쪽 '그림체'를 눌러 끄고 켤 수 있어요.\n\n· 같은 버튼을 한 번 더 누르면 취소되고, 배운 것도 되돌려요.\n· 누른 기록은 저장돼서 앱을 다시 켜도 계속 반영돼요.\n· '취향 n%'는 AI가 예상한, 내가 그 작품을 좋아할 확률이에요.";
+     static const String _kHelpKey = 'ai_help_seen_v5';
+     static const String _kHelpText = "📚 처음 추천 (내 북마크 분석)\n· 처음 열면 추천을 보여주기 전에 내 북마크부터 분석해요.\n· 그림체: 표지와 본문 5장을 폰 안의 작은 AI가 봐요.\n· 연관 작품: 북마크한 작품마다 히토미가 알려주는 연관 작품을 모아요. 여러 북마크와 겹치는 작품일수록 먼저 추천해요.\n· 비슷한 작가: 가장 많이 북마크한 작가와 즐겨찾는 작가의 '비슷한 작가' 중 내 취향에 맞는 작가의 작품을 찾아요.\n· 태그·작가·시리즈: 가장 많이 북마크한 것들을 세어서 AI가 내 취향을 배워요.\n· 처음 한 번만 오래 걸려요. (북마크 100개에 2~3분쯤) 분석한 건 저장돼서 다음부터는 새 북마크만 해요.\n· 기다리기 싫으면 '지금까지 분석한 걸로 먼저 보기'를 누르세요. 나머지는 이 화면에서 계속 분석해요.\n· 모바일 데이터에서는 한 번에 60개까지만 하고, 나머지는 와이파이에 연결되면 이어서 해요.\n\n👍 좋아요\n· 그 작품의 작가, 태그, 그림체를 AI가 '내가 좋아하는 것'으로 배워요.\n· 지금 목록은 그대로 두고, 다음에 '다시 뽑기'를 누르면 그 작품의 연관 작품, 같은 작가 작품, 그 작가와 비슷한 작가의 작품을 먼저 보여줘요.\n· 추천 목록에서 북마크한 작품도 똑같이 배워서 다음 뽑기에 반영해요.\n\n👎 별로예요\n· 그 작품을 목록에서 빼요.\n· 그 작품의 태그와 작가는 덜 추천해요.\n· 잘못 눌렀으면 아래 알림의 '되돌리기'를 누르세요.\n\n🎨 그림체\n· 선, 채색, 명암, 분위기가 내가 좋아한 작품과 비슷할수록 위로 올리고, 카드에 '그림체 n%'로 보여 줘요.\n· 작품을 보는 동안에는 분석을 천천히 해요. 위쪽 '그림체'를 눌러 끄고 켤 수 있어요.\n\n· 같은 버튼을 한 번 더 누르면 취소되고, 배운 것도 되돌려요.\n· 누른 기록은 저장돼서 앱을 다시 켜도 계속 반영돼요.\n· '취향 n%'는 AI가 예상한, 내가 그 작품을 좋아할 확률이에요.";
      static Map<String, dynamic>? _tagIdxFile;
      static final Map<String, dynamic> _vecArtist = {};
      static final Map<String, dynamic> _vecGroup = {};
@@ -828,7 +847,9 @@ jobs:
      final Map<String, double> _cntCache = {};
      final Set<String> _simEmpty = {};
      bool _simDirty = false;
-     final Set<int> _expanding = {};
+     final Map<int, Future<void>> _collectJobs = {}; // 👍한 작품마다 비슷한 작품 모으는 중
+     final List<int> _likeOrder = []; // 👍·북마크한 순서
+     final Set<int> _likedSinceDraw = {}; // 지난 뽑기 뒤로 👍한 작품
      final Map<int, Map<_Mode, Map<String, double?>>> _fbSnaps = {};
      bool _helpSeen = true;
      bool _styleOn = true;
@@ -1752,8 +1773,9 @@ jobs:
      QueryResult q,
      double bonus,
      String reason,
-     _Src src,
-     ) {
+     _Src src, {
+     int? seed,
+     }) {
      final id = _idOf(q);
      if (id == null || !_isNew(id) || _hasExcluded(q)) return;
      final pages = _pages(q) ?? 0;
@@ -1767,11 +1789,13 @@ jobs:
      }
      final old = p.pool[id];
      if (old == null || bonus > old.bonus) {
-     p.pool[id] = _Cand(id, q, bonus, reason, src);
+     p.pool[id] = _Cand(id, q, bonus, reason, src)..seed = seed;
      }
      }
      int _availableOther(_Profile p) => p.pool.values
-     .where((c) => c.src != _Src.related && _isNew(c.id))
+     .where(
+     (c) => c.src != _Src.related && c.src != _Src.liked && _isNew(c.id),
+     )
      .length;
      int? _knownPages(_Cand c) {
      final pg = _pages(c.q) ?? 0;
@@ -2403,6 +2427,7 @@ jobs:
      if (c.src == _Src.similar && n >= _kMaxSimilarPerDraw) return false;
      if (c.src == _Src.related && n >= _kMaxRelatedPerDraw) return false;
      if (c.src == _Src.series && n >= _kMaxSeriesPerDraw) return false;
+     if (c.src == _Src.liked && n >= _kMaxLikedPerDraw) return false;
      final who = _mainArtist(c.q);
      if (who.isNotEmpty && (perArtist[who] ?? 0) >= _kMaxPerArtist) {
      return false;
@@ -2427,6 +2452,39 @@ jobs:
      _stylePct(c);
      picked.add(c);
      return true;
+     }
+     final likedBy = <int, List<(_Cand, double)>>{};
+     for (final e in keyed) {
+     final s = e.$1.seed;
+     if (e.$1.src != _Src.liked || s == null || e.$2 < _kMinLogit) continue;
+     likedBy.putIfAbsent(s, () => []).add((e.$1, e.$4));
+     }
+     if (likedBy.isNotEmpty) {
+     final seeds = [
+     for (final s in _likeOrder.reversed)
+     if (likedBy.containsKey(s)) s,
+     for (final s in likedBy.keys)
+     if (!_likeOrder.contains(s)) s,
+     ];
+     final took = <int, int>{};
+     var progress = true;
+     while (progress &&
+     picked.length < _kResultCount &&
+     (perSrc[_Src.liked] ?? 0) < _kMaxLikedPerDraw) {
+     progress = false;
+     for (final s in seeds) {
+     if ((took[s] ?? 0) >= _kLikedPerSeed) continue;
+     final list = likedBy[s] ?? [];
+     while (list.isNotEmpty) {
+     final (c, m) = list.removeAt(0);
+     if (tryPick(c, m, false)) {
+     took[s] = (took[s] ?? 0) + 1;
+     progress = true;
+     break;
+     }
+     }
+     }
+     }
      }
      for (final e in keyed) {
      if (explored >= _kExploreSlots) break;
@@ -2475,7 +2533,9 @@ jobs:
      addPart('비슷한 작가', perSrc[_Src.similar] ?? 0);
      addPart('연관 작품', perSrc[_Src.related] ?? 0);
      addPart('많이 북마크한 시리즈', perSrc[_Src.series] ?? 0);
+     addPart('👍·북마크와 비슷한 작품', perSrc[_Src.liked] ?? 0);
      if (styleUsed) parts.add('그림체 반영');
+     _likedSinceDraw.clear();
      setState(() {
      _loading = false;
      _status = '';
@@ -2496,6 +2556,18 @@ jobs:
      _results = [];
      _status = '다시 뽑는 중...';
      });
+     await _step('👍와 북마크 반영하는 중...', () async {
+     await _syncBookmarks();
+     final jobs = _collectJobs.values.toList();
+     if (jobs.isNotEmpty) {
+     await Future.wait(jobs).timeout(
+     const Duration(seconds: 10),
+     onTimeout: () => <void>[],
+     );
+     }
+     if (mode == _Mode.taste) await _fillLibraryRelated(p);
+     });
+     if (!mounted || _mode != mode) return;
      if (_availableOther(p) < _kResultCount) {
      await _step('작품 더 찾는 중...', () async {
      await Future.wait([
@@ -2532,6 +2604,12 @@ jobs:
      }
      _saveFeedback();
      _styleFeedback(c);
+     if (!cancel && v > 0) {
+     _likedSinceDraw.add(c.id);
+     _startCollect(c.id, c.q, '👍');
+     } else {
+     _dropLiked(c.id);
+     }
      final messenger = ScaffoldMessenger.maybeOf(context);
      messenger?.hideCurrentSnackBar();
      if (cancel) {
@@ -2550,7 +2628,7 @@ jobs:
      duration: const Duration(seconds: 4),
      content: Text(
      v > 0
-     ? '👍 배웠어요: $what\n이런 작품을 더 추천하고, 비슷한 작품을 바로 아래에 넣을게요.'
+     ? '👍 배웠어요: $what\n다음에 다시 뽑기를 누르면 비슷한 작품을 먼저 보여줄게요.'
      : '👎 배웠어요: $what\n이런 작품은 덜 추천할게요.',
      ),
      action: SnackBarAction(
@@ -2559,12 +2637,12 @@ jobs:
      ),
      ),
      );
-     if (v > 0) _moreLikeThis(c);
      }
      void _undoFeedback(_Cand c, int index) {
      if (!mounted) return;
      final snap = _fbSnaps.remove(c.id);
      if (snap != null) _restore(snap);
+     _dropLiked(c.id);
      setState(() {
      _feedback.remove(c.id);
      if (!_results.contains(c)) {
@@ -2615,41 +2693,49 @@ jobs:
      .toList();
      return [for (final k in [...who, ...tags]) _featLabel(k)];
      }
-     Future<void> _moreLikeThis(_Cand liked) async {
-     if (_expanding.contains(liked.id)) return;
-     final mode = _mode;
-     final roll = _rollCount;
-     final p = _p;
-     setState(() => _expanding.add(liked.id));
-     final title = _shortTitle(liked.q);
-     final found = <int, QueryResult>{};
-     final why = <int, (String, int)>{};
-     void put(QueryResult q, String reason, int src) {
+     void _startCollect(int id, QueryResult q, String why) {
+     _likeOrder.remove(id);
+     _likeOrder.add(id);
+     if (_collectJobs.containsKey(id)) return;
+     final job = _collectLiked(id, q, why);
+     _collectJobs[id] = job;
+     job.whenComplete(() {
+     _collectJobs.remove(id);
+     if (mounted) setState(() {});
+     });
+     }
+     void _dropLiked(int seed) {
+     _likeOrder.remove(seed);
+     _likedSinceDraw.remove(seed);
+     for (final prof in _profiles.values) {
+     prof.pool.removeWhere((_, c) => c.src == _Src.liked && c.seed == seed);
+     }
+     }
+     Future<void> _collectLiked(int likedId, QueryResult likedQ, String why) async {
+     final tp = _profiles[_Mode.taste]!;
+     final title = _shortTitle(likedQ);
+     final found = <int, (QueryResult, String, int)>{};
+     void put(QueryResult q, String reason, int kind) {
      final id = _idOf(q);
-     if (id == null || id == liked.id || found.containsKey(id)) return;
-     found[id] = q;
-     why[id] = (reason, src);
+     if (id == null || id == likedId || found.containsKey(id)) return;
+     found[id] = (q, reason, kind);
      }
      try {
-     final info = await FirstPageGrouper.getGalleryInfo(
-     liked.id,
-     ).timeout(const Duration(seconds: 5));
-     final rel = info == null ? null : info['related'];
-     if (rel is List) {
-     final ids = <int>[];
-     for (final e in rel.take(15)) {
-     final id = int.tryParse('$e');
-     if (id != null && _isNew(id)) ids.add(id);
-     }
+     final rel = await _Style.fetchRelated(likedId);
+     if (rel != null && rel.isNotEmpty) {
+     final ids = [
+     for (final r in rel.take(15))
+     if (_isNew(r)) r,
+     ];
      final metas = await _loadMetadata(ids, maxNetwork: 10);
      for (final q in metas.values) {
-     put(q, '👍 ‘$title’과(와) 비슷해요', 0);
+     put(q, '$why ‘$title’의 연관 작품', 0);
      }
      }
      } catch (_) {}
-     final who = _mainArtist(liked.q);
+     final who = _mainArtist(likedQ);
      if (_safeName(who)) {
-     final type = _splitNames(liked.q.artists()).isNotEmpty
+     final type = _splitNames(likedQ.artists()).isNotEmpty
      ? ArtistType.artist
      : ArtistType.group;
      try {
@@ -2661,7 +2747,7 @@ jobs:
      )
      : await _networkArtists([(who, type)]);
      for (final q in rows) {
-     put(q, '👍 같은 작가: $who', 1);
+     put(q, '$why ‘$title’ 작가의 다른 작품: $who', 1);
      }
      } catch (_) {}
      try {
@@ -2679,8 +2765,8 @@ jobs:
      final simRanked = <(String, double)>[];
      for (final o in sims) {
      final vec = _vecOf(o, type);
-     final match = (p.vec.isNotEmpty && vec != null)
-     ? Distance.cosineDistance(p.vec, vec)
+     final match = (tp.vec.isNotEmpty && vec != null)
+     ? Distance.cosineDistance(tp.vec, vec)
      : 0.0;
      simRanked.add((o, match));
      }
@@ -2695,7 +2781,7 @@ jobs:
      final names = pick.map((e) => e.$1).toList();
      for (final q in rows) {
      final o = _matchName(q, names) ?? names.first;
-     put(q, '👍 $who와(과) 비슷한 작가: $o', 2);
+     put(q, '$why ‘$title’ 작가와 비슷한 작가: $o', 2);
      }
      }
      } catch (_) {}
@@ -2708,100 +2794,55 @@ jobs:
      }
      }
      if (!mounted) return;
-     if (_mode != mode || _rollCount != roll || !_results.contains(liked)) {
-     setState(() => _expanding.remove(liked.id));
-     return;
-     }
-     final shown = _results.map((e) => e.id).toSet();
-     final scored = <(_Cand, double, int)>[];
-     found.forEach((id, q) {
-     if (!_isNew(id) || shown.contains(id) || _hasExcluded(q)) return;
-     final pg = _pages(q) ?? 0;
-     if (pg > 0 && pg < _kMinPages) return;
-     final checked = _pageCache[id] ?? 0;
-     if (checked > 0 && checked < _kMinPages) return;
-     final tk = _titleKey(q);
-     if (tk.isNotEmpty &&
-     (_ownTitles.contains(tk) || _seenTitles.contains(tk))) {
-     return;
-     }
-     final m = p.model.logit(_featsOf(id, q));
+     if (why == '👍' && (_feedback[likedId] ?? 0) <= 0) return;
+     const bonusOf = [0.9, 0.8, 0.7];
+     for (final prof in _profiles.values) {
+     if (!prof.built) continue;
+     final byKind = <int, List<(QueryResult, String, double)>>{};
+     found.forEach((id, e) {
+     if (!_isNew(id)) return;
+     final m = prof.model.logit(_featsOf(id, e.$1));
      if (m < _kMinLogit) return;
-     final w = why[id];
-     if (w == null) return;
-     scored.add((_Cand(id, q, 0.0, w.$1, _Src.related), m, w.$2));
+     byKind.putIfAbsent(e.$3, () => []).add((e.$1, e.$2, m));
      });
-     scored.sort((a, b) => b.$2.compareTo(a.$2));
-     final top = scored.take(14).toList();
-     final cands = [for (final e in top) e.$1];
+     byKind.forEach((kind, list) {
+     list.sort((a, b) => b.$3.compareTo(a.$3));
+     for (final (q, reason, _) in list.take(4)) {
+     _addCand(prof, q, bonusOf[kind], reason, _Src.liked, seed: likedId);
+     }
+     });
+     }
+     }
+     Future<void> _syncBookmarks() async {
      try {
-     await Future.wait([
-     _verifyPages(cands),
-     if (_styleReady) _ensureStyle(cands, const Duration(seconds: 4)),
-     ]);
-     } catch (_) {}
-     if (!mounted) return;
-     final sz = _styleReady ? await _styleZ(cands) : const <int, double>{};
-     if (!mounted) return;
-     if (_mode != mode || _rollCount != roll || !_results.contains(liked)) {
-     setState(() => _expanding.remove(liked.id));
-     return;
+     final fresh = <int>[];
+     for (final a in await (await Bookmark.getInstance()).getArticle()) {
+     final id = int.tryParse(a.article().trim());
+     if (id != null && !_bookmarkedIds.contains(id)) fresh.add(id);
      }
-     final ranked = [
-     for (final e in top) (e.$1, e.$2 + _kStyleW * (sz[e.$1.id] ?? 0.0), e.$3),
-     ]..sort((a, b) => b.$2.compareTo(a.$2));
-     final picks = <_Cand>[];
-     final titles = <String>{};
-     final perArtist = <String, int>{};
-     bool tryAdd(_Cand c) {
-     if (picks.contains(c)) return false;
-     final pg = _knownPages(c) ?? 0;
-     if (pg > 0 && pg < _kMinPages) return false;
-     final tk = _titleKey(c.q);
-     if (tk.isNotEmpty && titles.contains(tk)) return false;
-     final a = _mainArtist(c.q);
-     if (a.isNotEmpty && (perArtist[a] ?? 0) >= 2) return false;
-     if (tk.isNotEmpty) titles.add(tk);
-     if (a.isNotEmpty) perArtist[a] = (perArtist[a] ?? 0) + 1;
-     c.style = sz[c.id];
-     final pct = (_TasteModel.sig(p.model.logit(_featsOf(c.id, c.q))) * 100)
-     .round();
-     c.label = '${c.reason} · 취향 $pct%${_stylePct(c)}';
-     picks.add(c);
-     return true;
+     if (fresh.isEmpty) return;
+     final metas = await _loadMetadata(fresh, maxNetwork: 6);
+     for (final id in fresh) {
+     _bookmarkedIds.add(id);
+     final q = metas[id];
+     if (q == null) continue;
+     _bookmarkMetas[id] = q;
+     final tk = _titleKey(q);
+     if (tk.isNotEmpty) _ownTitles.add(tk);
+     if (_feedback.containsKey(id)) continue; // 👍로 이미 배웠어요
+     final f = _featsOf(id, q);
+     for (final prof in _profiles.values) {
+     if (prof.built) prof.model.learn(f, 1.0);
      }
-     for (final src in const [0, 1, 2]) {
-     if (picks.length >= 3) break;
-     for (final e in ranked) {
-     if (e.$3 == src && tryAdd(e.$1)) break;
-     }
-     }
-     for (final e in ranked) {
-     if (picks.length >= 3) break;
-     tryAdd(e.$1);
-     }
-     final at = _results.indexOf(liked);
-     setState(() {
-     _expanding.remove(liked.id);
-     if (at >= 0 && picks.isNotEmpty) _results.insertAll(at + 1, picks);
+     _startCollect(id, q, '북마크한');
+     if (_styleAvail) {
+     _Style.of(id, q, want: _styleOn ? 5 : 0, rel: true).then((_) {
+     _rebuildStyleSets();
+     _Style.save();
      });
-     for (final c in picks) {
-     _shownIds.add(c.id);
-     _seenOrder.add(c.id);
-     p.pool.remove(c.id);
-     final tk = _titleKey(c.q);
-     if (tk.isNotEmpty && _seenTitles.add(tk)) _seenTitleOrder.add(tk);
      }
-     if (picks.isNotEmpty) {
-     _saveSeen();
-     } else {
-     ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-     const SnackBar(
-     duration: Duration(milliseconds: 2500),
-     content: Text('비슷한 새 작품은 지금 못 찾았어요. 다음 뽑기에 반영할게요.'),
-     ),
-     );
      }
+     } catch (_) {}
      }
      String _langKo(String lang) =>
      const {
@@ -2874,7 +2915,11 @@ jobs:
      heroTag: 'ai-recommend-fab',
      onPressed: _loading ? null : _reroll,
      icon: const Icon(Icons.casino_outlined),
-     label: const Text('다시 뽑기'),
+     label: Text(
+     _likedSinceDraw.isEmpty
+     ? '다시 뽑기'
+     : '다시 뽑기 · 👍 ${_likedSinceDraw.length}개 반영',
+     ),
      backgroundColor: Settings.majorColor.value,
      foregroundColor: Colors.white,
      ),
@@ -3689,7 +3734,7 @@ jobs:
      ),
      ),
      IconButton(
-     tooltip: '좋아요 (비슷한 작품 더 보기)',
+     tooltip: '좋아요 (다음 뽑기에 비슷한 작품)',
      visualDensity: VisualDensity.compact,
      iconSize: 18,
      onPressed: () => _onFeedback(c, 1),
@@ -3707,24 +3752,6 @@ jobs:
      fb < 0 ? Icons.thumb_down : Icons.thumb_down_outlined,
      color: fb < 0 ? accent : hintColor,
      ),
-     ),
-     ],
-     ),
-     ),
-     if (_expanding.contains(c.id))
-     Padding(
-     padding: const EdgeInsets.fromLTRB(14, 0, 14, 4),
-     child: Row(
-     children: [
-     const SizedBox(
-     width: 12,
-     height: 12,
-     child: CircularProgressIndicator(strokeWidth: 2),
-     ),
-     const SizedBox(width: 8),
-     Text(
-     '비슷한 작품 찾는 중...',
-     style: TextStyle(color: hintColor, fontSize: 12),
      ),
      ],
      ),
